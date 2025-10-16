@@ -100,12 +100,18 @@ New and updated examples and miniapps
 - Added a new miniapp (tools/gridfunction-bounds) to compute piecewise linear
   bounds on a given high-order grid function.
 
+<<<<<<< HEAD
 - Added a new miniapp for optimization-based contact mechanics. This miniapp solves 
   large-scale frictionless contact problems using a self-contained Interior Point (IP) solver, 
   with Tribol integration for mortar-based contact constraints. Linear systems arising in the IP 
   iterations are solved with CG preconditioned by the recently introduced AMGF solver. 
   Benchmark examples include the two-block, ironing, and beam-sphere problems. 
   The miniapp is available in `miniapps/contact`
+=======
+- Added a new miniapp (electromagnetics/lorentz) which computes the trajectory
+  of a charged particle, subject to Lorentz forces, in electrostatic and/or
+  magnetostatic fields as computed by the volta or tesla miniapps.
+>>>>>>> amgf
 
 API changes:
 
