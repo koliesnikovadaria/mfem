@@ -196,39 +196,51 @@ HypreParMatrix * OptContactProblem::GetContactSubspaceTransferOperator()
             nonzerorows.Append(i);
          }
       }
-      int hc = nonzerorows.Size();
-      SparseMatrix Pct(hc,vfes->GlobalTrueVSize());
+      int nrows_c = nonzerorows.Size();
+      SparseMatrix Pct(nrows_c,vfes->GlobalTrueVSize());
 
-      for (int i = 0; i<hc; i++)
+      for (int i = 0; i<nrows_c; i++)
       {
          int col = nonzerorows[i]+vfes->GetMyTDofOffset();
          Pct.Set(i,col,1.0);
       }
       Pct.Finalize();
 
-      int rows_c[2];
-      int cols_c[2];
-      int nrows_c = Pct.Height();
+      HYPRE_BigInt rows_c[2];
 
-      int row_offset_c;
-      MPI_Scan(&nrows_c,&row_offset_c,1,MPI_INT,MPI_SUM,comm);
+      HYPRE_BigInt row_offset_c;
+      HYPRE_BigInt nrows_c_bigint = nrows_c;
+      MPI_Scan(&nrows_c_bigint,&row_offset_c,1,MPITypeMap<HYPRE_BigInt>::mpi_type,
+               MPI_SUM,comm);
 
-      row_offset_c-=nrows_c;
+      row_offset_c-=nrows_c_bigint;
       rows_c[0] = row_offset_c;
       rows_c[1] = row_offset_c+nrows_c;
-      for (int i = 0; i < 2; i++)
-      {
-         cols_c[i] = vfes->GetTrueDofOffsets()[i];
-      }
-      int glob_nrows_c;
-      int glob_ncols_c = vfes->GlobalTrueVSize();
-      MPI_Allreduce(&nrows_c, &glob_nrows_c,1,MPI_INT,MPI_SUM,comm);
 
+      HYPRE_BigInt glob_nrows_c;
+      HYPRE_BigInt glob_ncols_c = vfes->GlobalTrueVSize();
+      MPI_Allreduce(&nrows_c_bigint, &glob_nrows_c,1,
+                    MPITypeMap<HYPRE_BigInt>::mpi_type,
+                    MPI_SUM,comm);
+
+      HYPRE_BigInt * J;
+#ifndef HYPRE_BIGINT
+      J = Pct.GetJ();
+#else
+      J = new HYPRE_BigInt[Pct.NumNonZeroElems()];
+      for (int i = 0; i < Pct.NumNonZeroElems(); i++)
+      {
+         J[i] = Pct.GetJ()[i];
+      }
+#endif
       HypreParMatrix * P_ct = new HypreParMatrix(comm, nrows_c, glob_nrows_c,
-                                                 glob_ncols_c, Pct.GetI(), Pct.GetJ(),
-                                                 Pct.GetData(), rows_c,cols_c);
+                                                 glob_ncols_c, Pct.GetI(), J,
+                                                 Pct.GetData(), rows_c,vfes->GetTrueDofOffsets());
       Pc = P_ct->Transpose();
       delete P_ct;
+#ifdef HYPRE_BIGINT
+      delete [] J;
+#endif
    }
    return Pc;
 }
@@ -473,26 +485,41 @@ HypreParMatrix * OptContactProblem::SetupTribol(ParMesh * pmesh,
 
    SparseMatrix * reduced_merged = Mult(P,merged);
 
-   int rows[2];
-   int cols[2];
-   cols[0] = Mfull->ColPart()[0];
-   cols[1] = Mfull->ColPart()[1];
+   HYPRE_BigInt rows[2];
    int nrows = reduced_merged->Height();
-
-   int row_offset;
-   MPI_Scan(&nrows,&row_offset,1,MPI_INT,MPI_SUM,Mfull->GetComm());
+   HYPRE_BigInt nrows_bigint = nrows;
+   HYPRE_BigInt row_offset;
+   MPI_Scan(&nrows_bigint,&row_offset,1,MPITypeMap<HYPRE_BigInt>::mpi_type,
+            MPI_SUM,Mfull->GetComm());
 
    row_offset-=nrows;
    rows[0] = row_offset;
    rows[1] = row_offset+nrows;
-   int glob_nrows;
-   MPI_Allreduce(&nrows, &glob_nrows,1,MPI_INT,MPI_SUM,Mfull->GetComm());
+   HYPRE_BigInt glob_nrows;
+   MPI_Allreduce(&nrows_bigint, &glob_nrows,1,MPITypeMap<HYPRE_BigInt>::mpi_type,
+                 MPI_SUM,Mfull->GetComm());
 
-   int glob_ncols = reduced_merged->Width();
+   HYPRE_BigInt glob_ncols = reduced_merged->Width();
+
+   HYPRE_BigInt * J;
+#ifndef HYPRE_BIGINT
+   J = reduced_merged->GetJ();
+#else
+   J = new HYPRE_BigInt[reduced_merged->NumNonZeroElems()];
+   for (int i = 0; i < reduced_merged->NumNonZeroElems(); i++)
+   {
+      J[i] = reduced_merged->GetJ()[i];
+   }
+#endif
+
    HypreParMatrix * M = new HypreParMatrix(Mfull->GetComm(), nrows, glob_nrows,
-                                           glob_ncols, reduced_merged->GetI(), reduced_merged->GetJ(),
-                                           reduced_merged->GetData(), rows,cols);
+                                           glob_ncols, reduced_merged->GetI(), J,
+                                           reduced_merged->GetData(), rows, Mfull->ColPart());
    delete reduced_merged;
+
+#ifdef HYPRE_BIGINT
+   delete [] J;
+#endif
 
    Vector gap_full;
    tribol::getMfemGap(coupling_scheme_id, gap_full);
