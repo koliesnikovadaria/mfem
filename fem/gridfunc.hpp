@@ -567,7 +567,30 @@ public:
                                     VectorCoefficient *excurl,
                                     const IntegrationRule *irs[] = NULL) const;
 
-   virtual double ComputeMaxError(Coefficient &exsol,
+//start modifs_epalle
+//RAJOUTÉ DÉBUT !!!
+    void strain_exact(DenseMatrix &grad, Vector &strain, const int &dim_fe);
+    double ComputeEnergyNorm(GridFunction &x, Coefficient &lambdah, Coefficient &muh,
+			    MatrixFunctionCoefficient &grad_exact_coef,
+			    VectorFunctionCoefficient &Stress_exact_coef);
+    double ComputeEnergyNorm_bis(GridFunction &x, Coefficient &lambdah, Coefficient &muh,
+		    	VectorFunctionCoefficient &Strain_exacte_coef, Vector &errVec);
+    double ComputeLocalEnergyNorm(GridFunction &x, Coefficient &lambdah, Coefficient &muh,
+			    MatrixFunctionCoefficient &grad_exact_coef,
+			    VectorFunctionCoefficient &Stress_exact_coef, int &i);
+    double ComputeLocalEnergyNorm_bis(GridFunction &x, Coefficient &lambdah, Coefficient &muh,
+		    	VectorFunctionCoefficient &Strain_exacte_coef, Vector &errVec, int &i);
+    void Elasticity_mat(ElementTransformation &T,const IntegrationPoint &ip, 
+		    int dim, Coefficient &lambda, Coefficient &mu_func, DenseMatrix &C);
+    void ComputeStrain(ElementTransformation &T,const IntegrationPoint &ip,
+		    GridFunction &x, int elem, Vector &strain);
+    void ComputeStress(ElementTransformation &Trans,const IntegrationPoint &ip,
+            int &dim, Vector &strainh, Vector &stressh, Coefficient &lambdah,
+            Coefficient &muh, DenseMatrix &Ch);
+//RAJOUTÉ FIN !!!
+//end modifs_epalle
+
+  virtual double ComputeMaxError(Coefficient &exsol,
                                   const IntegrationRule *irs[] = NULL) const
    {
       return ComputeLpError(infinity(), exsol, NULL, irs);

@@ -83,7 +83,8 @@ double Mesh::GetElementSize(ElementTransformation *T, int type)
 
    if (type == 0)
    {
-      return pow(fabs(J.Weight()), 1./Dim);
+      // return pow(fabs(J.Weight()), 1./Dim);
+      return fabs(J.Weight());
    }
    else if (type == 1)
    {
@@ -10241,6 +10242,7 @@ void Mesh::Printer(std::ostream &os, std::string section_delimiter) const
       {
          os << "\n# mesh curvature GridFunction";
          os << "\nnodes\n";
+         std::cout << "Mesh / Printer / Nonconforming / Nodes" << std::endl;
          Nodes->Save(os);
       }
 
@@ -10289,6 +10291,7 @@ void Mesh::Printer(std::ostream &os, std::string section_delimiter) const
          for (j = 1; j < spaceDim; j++)
          {
             os << ' ' << vertices[i](j);
+            std::cout << "Mesh / Printer / Nodes NULL" << std::endl;
          }
          os << '\n';
       }

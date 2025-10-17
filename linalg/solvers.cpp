@@ -805,17 +805,21 @@ void CGSolver::Mult(const Vector &b, Vector &x) const
          betanom = Dot(r, r);
       }
       MFEM_ASSERT(IsFinite(betanom), "betanom = " << betanom);
-      if (betanom < 0.0)
+      // On se permet betanom < 0.0 !!!
+/*      if (betanom < 0.0)
       {
          if (print_options.warnings)
          {
-            mfem::out << "PCG: The preconditioner is not positive definite. (Br, r) = "
-                      << betanom << '\n';
+	    mfem::out << "PCG: The preconditioner is not positive definite. (B r, r) = "
+                   << betanom << " ; nom = ([B]r | r) : " << nom << " ; beta = (B r, r) / nom : "
+                   << beta << " ; den = ([A]d | d) : " << den << " ; alpha = nom / den : " << alpha << '\n';
+            // mfem::out << "PCG: The preconditioner is not positive definite. (Br, r) = "
+            //          << betanom << " ; alpha : " << alpha << '\n';
          }
          converged = false;
          final_iter = i;
          break;
-      }
+      } */
 
       if (print_options.iterations)
       {
@@ -824,8 +828,9 @@ void CGSolver::Mult(const Vector &b, Vector &x) const
       }
 
       Monitor(i, betanom, r, x);
-
-      if (betanom <= r0)
+      
+      // if (betanom <= r0)
+      if (abs(betanom) <= r0)
       {
          converged = true;
          final_iter = i;
@@ -864,7 +869,7 @@ void CGSolver::Mult(const Vector &b, Vector &x) const
       }
       nom = betanom;
    }
-   if (print_options.first_and_last && !print_options.iterations)
+   if (print_options.first_and_last)
    {
       mfem::out << "   Iteration : " << setw(3) << final_iter << "  (B r, r) = "
                 << betanom << '\n';

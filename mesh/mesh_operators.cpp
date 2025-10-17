@@ -55,7 +55,8 @@ ThresholdRefiner::ThresholdRefiner(ErrorEstimator &est)
    : estimator(est)
 {
    aniso_estimator = dynamic_cast<AnisotropicErrorEstimator*>(&estimator);
-   total_norm_p = infinity();
+   // total_norm_p = infinity();
+   total_norm_p = 2.0;
    total_err_goal = 0.0;
    total_fraction = 0.5;
    local_err_goal = 0.0;
@@ -92,29 +93,117 @@ int ThresholdRefiner::ApplyImpl(Mesh &mesh)
    if (num_elements >= max_elements) { return STOP; }
 
    const int NE = mesh.GetNE();
+   int NE_tot = NE;
+   double local_err_goals_sum = 0;
+   double marked_element_size = 0;
+   double all_elements_size = 0;
+   double measure_elem = 0;
+
+   int par = 0;
+   int myid = 0;
+   MPI_Initialized(&par);
+
+#ifdef MFEM_USE_MPI
+   if(par)
+   {
+      MPI_Allreduce(&NE,&NE_tot,1,MPI_INTEGER,MPI_SUM,MPI_COMM_WORLD);
+   }
+#endif
    const Vector &local_err = estimator.GetLocalErrors();
    MFEM_ASSERT(local_err.Size() == NE, "invalid size of local_err");
+/*    std::cout << "vecteur local_err : " << std::endl;
+   for(int k = 0; k < local_err.Size(); ++k)
+   {
+      std::cout << local_err(k) << std::endl;
+   } */
 
    const double total_err = GetNorm(local_err, mesh);
+   double total_err2 = estimator.GetTotalError();
+/*    if(myid == 0)
+   {
+      std::cout << "GetNorm(local_err) : " << total_err << " ; total_err_goal : " << total_err_goal << std::endl;
+   } */
    if (total_err <= total_err_goal) { return STOP; }
 
-   if (total_norm_p < infinity())
+   // std::cout << "local_err_goal : " << local_err_goal << std::endl;
+   if(local_err_goal == 0 && total_fraction == 0) // AMR LOC
    {
-      threshold = std::max(total_err * total_fraction *
-                           std::pow(num_elements, -1.0/total_norm_p),
-                           local_err_goal);
-   }
-   else
-   {
-      threshold = std::max(total_err * total_fraction, local_err_goal);
-   }
-
-   for (int el = 0; el < NE; el++)
-   {
-      if (local_err(el) > threshold)
+      for (int el = 0; el < NE; el++)
       {
-         marked_elements.Append(Refinement(el));
+         measure_elem = mesh.GetElementSize(el, 0);
+         all_elements_size += measure_elem;
+         // all_elements_size += pow(mesh.GetElementSize(el, 0), 2);
+         // threshold = local_err_goals(el); /* c'est e_Omega * omega_Ti */
+         threshold = eOmega*sqrt(local_err_goals(el)*local_err_goals(el) + local_err(el)*local_err(el)); /* c'est e_Omega * omega_Ti */
+         // local_err_goals_sum += pow(threshold, 2); // inutile
+         // std::cout << "threshold 3 : " << threshold << std::endl;
+         // std::cout << "élément numéro " << el << std::endl;
+         // std::cout << "Élément " << el << "; taille 0 = " << mesh.GetElementSize(el, 0) << std::endl;
+         // std::cout << "Élément " << el << "; taille 1 = " << mesh.GetElementSize(el, 1) << std::endl;
+         // std::cout << "Élément " << el << "; taille 2 = " << mesh.GetElementSize(el, 2) << std::endl;
+         if (local_err(el) > threshold)
+         {
+            // std::cout << "élément raf numéro " << el << std::endl;
+            marked_element_size += measure_elem;
+            // marked_element_size += pow(mesh.GetElementSize(el, 0), 2);
+            marked_elements.Append(Refinement(el,7));
+         }
       }
+      // threshold = pow(local_err_goals_sum , 0.5); // inutile
+   }
+   else // AMR ZZ ou Dorfler
+   {
+      if(total_fraction > 0 && local_err_goal == 0) // Dorfler
+      {
+         total_norm_p = infinity();
+         const double total_err_bis = GetNorm(local_err, mesh);
+         threshold = total_err_bis * total_fraction;
+      }
+      else if(local_err_goal > 0 && total_fraction == 0) // ZZ
+      {
+         threshold = local_err_goal;
+      }
+      else
+      {
+         threshold = std::max(total_err * total_fraction *
+                              std::pow(num_elements, -1.0/total_norm_p),
+                              local_err_goal);
+      }
+      // if (total_fraction > 0 && total_norm_p < infinity())
+      // {
+      //    threshold = std::max(total_err * total_fraction *
+      //                         std::pow(num_elements, -1.0/total_norm_p),
+      //                         local_err_goal);
+      //    // std::cout << "threshold 1 : " << threshold << std::endl;
+      // }
+      // else
+      // {
+      //    // std::cout << "total_err : " << total_err << std::endl;
+      //    // std::cout << "total_fraction : " << total_fraction << std::endl;
+      //    // std::cout << "total_err * total_fraction : " << total_err * total_fraction << std::endl;
+      //    // std::cout << "local_err_goal : " << local_err_goal << std::endl;
+      //    threshold = std::max(total_err * total_fraction, local_err_goal);
+      //    // std::cout << "threshold 2 : " << threshold << std::endl;
+      // }
+      for (int el = 0; el < NE; el++)
+      {
+         measure_elem = mesh.GetElementSize(el, 0);
+         all_elements_size += measure_elem;
+         if (local_err(el) > threshold)
+         {
+            marked_element_size += measure_elem;
+            marked_elements.Append(Refinement(el,7));
+         }
+      }
+/*       if(myid == 0)
+      {
+         std::cout << "threshold : " << threshold << std::endl;
+      } */
+      // threshold *= sqrt(NE_tot); // devenu inutile avec les nouvelles définitions des critères d'arrêt
+      // if(myid == 0)
+      // {
+      //    std::cout << "threshold : " << threshold << std::endl;
+      // }
    }
 
    if (aniso_estimator)
@@ -129,9 +218,45 @@ int ThresholdRefiner::ApplyImpl(Mesh &mesh)
          }
       }
    }
+#ifdef MFEM_USE_MPI
+   if(par)
+   {
+      double all_elements_size_bis = all_elements_size;
+      MPI_Allreduce(&all_elements_size_bis,&all_elements_size,1,MPI_DOUBLE,MPI_SUM,MPI_COMM_WORLD);
+      double num_marked_elements_bis = num_marked_elements;
+      MPI_Allreduce(&num_marked_elements_bis,&num_marked_elements,1,MPI_DOUBLE,MPI_SUM,MPI_COMM_WORLD);
+      double marked_element_size_bis = marked_element_size;
+      MPI_Allreduce(&marked_element_size_bis,&marked_element_size,1,MPI_DOUBLE,MPI_SUM,MPI_COMM_WORLD);
+   }
+#endif
 
    num_marked_elements = mesh.ReduceInt(marked_elements.Size());
-   if (num_marked_elements == 0LL) { return STOP; }
+#ifdef MFEM_USE_MPI
+   if(par)
+   {
+      MPI_Comm_rank(MPI_COMM_WORLD, &myid);
+   }
+#endif
+   if (num_marked_elements == 0LL) { std::cout << "plus d'éléments marqués" << std::endl; return STOP; }
+   if(param_stop_glob > 0)
+   {
+      threshold = param_stop_glob; /* c'est e_Omega * omega_Omega */
+      if(myid == 0)
+      {
+	 std::cout << "Erreur globale relative (%) : " << eOmega * 100.0 * total_err2 / threshold << " ; mesure de l'erreur locale (%) : " << 100.0 * marked_element_size / all_elements_size << std::endl;
+      }
+      if (total_err2 < threshold)
+		 { return STOP; }
+   }
+   else
+   {
+       if(myid == 0)
+      {
+	 std::cout << "Erreur globale relative (%) : " << 100.0 * total_err2 / glob_strain_ener << " ; mesure de l'erreur locale (%) : " << 100.0 * marked_element_size / all_elements_size << std::endl;
+      } 
+      // if(num_marked_elements <= param_stop_loc * NE_tot) { return STOP; }
+      if(marked_element_size <= param_stop_loc * all_elements_size) { return STOP; }
+   }
 
    mesh.GeneralRefinement(marked_elements, non_conforming, nc_limit);
    return CONTINUE + REFINED;
@@ -229,7 +354,6 @@ int CoefficientRefiner::PreprocessMesh(Mesh &mesh, int max_it)
       gf->SetSpace(l2fes);
       gf->ProjectCoefficient(*coeff);
       gf->ComputeElementL2Errors(*coeff,element_norms_of_fine_scale,irs);
-
       // Define osc_K(f) := || h ⋅ (I - Π) f ||_K and select elements
       // for refinement based on threshold. Also record relative osc(f).
       global_osc = 0.0;

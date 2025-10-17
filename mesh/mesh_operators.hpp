@@ -183,6 +183,13 @@ protected:
    double total_fraction;
    double local_err_goal;
    long long max_elements;
+   //start modifs_epalle
+   double eOmega = 0;
+   double param_stop_loc = 0;
+   double param_stop_glob = 0;
+   double glob_strain_ener = 0.0;
+   Vector local_err_goals;
+   //end modifs_epalle
 
    double threshold;
    long long num_marked_elements;
@@ -225,12 +232,21 @@ public:
        local_err_i <= local_err_goal. The default value is zero.
        @note If local_err_goal == 0, it is essentially ignored in the threshold
        computation. */
+
+   //dk: need to leave this to pass tests !
    void SetLocalErrorGoal(double err_goal) { local_err_goal = err_goal; }
 
+   //start modifs_epalle
+   void SetGlobalErrorGoal(double err_goal, double eOmega_goal) { local_err_goal = err_goal; eOmega = eOmega_goal;}
+   void SetLocalErrorGoals(Vector err_goals, double err_goal) { local_err_goals = err_goals; eOmega = err_goal;}
+   void SetParamStopGlob(double glob_stop) { param_stop_glob = glob_stop; }
+   void SetParamStopLoc(double param_stop, double ener_stress_refer) { param_stop_loc = param_stop; glob_strain_ener = ener_stress_refer;}
+   //end modifs_epalle
+   
    /** @brief Set the maximum number of elements stopping criterion: stop when
        the input mesh has num_elements >= max_elem. The default value is
        LONG_MAX. */
-   void SetMaxElements(long long max_elem) { max_elements = max_elem; }
+   void SetMaxElements(long max_elem) { max_elements = max_elem; }
 
    /// Use nonconforming refinement, if possible (triangles, quads, hexes).
    void PreferNonconformingRefinement() { non_conforming = 1; }

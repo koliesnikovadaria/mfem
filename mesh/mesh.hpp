@@ -523,6 +523,9 @@ protected:
    // If NURBS mesh, write NURBS format. If NCMesh, write mfem v1.1 format.
    // If section_delimiter is empty, write mfem v1.0 format. Otherwise, write
    // mfem v1.2 format with the given section_delimiter at the end.
+   void PrinterNodesNC(std::ostream &out = mfem::out,
+                std::string section_delimiter = "") const;
+
    void Printer(std::ostream &out = mfem::out,
                 std::string section_delimiter = "") const;
 

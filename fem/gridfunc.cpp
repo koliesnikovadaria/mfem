@@ -3178,6 +3178,346 @@ double GridFunction::ComputeHCurlError(VectorCoefficient *exsol,
    return sqrt(L2error*L2error + CurlError*CurlError);
 }
 
+//start modifs_epalle
+//RAJOUTÉ DÉBUT !!!
+//===================== Strain exacte =====================
+void GridFunction::strain_exact(DenseMatrix &grad, Vector &strain, const int &dim_fe)
+{
+  int dim = dim_fe;
+//   cout << "dim vaut : " << dim << endl;
+  strain.SetSize(dim*(dim+1)/2);
+  strain(0)=grad(0,0);
+  strain(1)=grad(1,1);
+  if(dim==2){
+    strain(2)=0.5*(grad(1,0)+grad(0,1));
+  }
+  else if(dim==3){
+    strain(2)=grad(2,2);
+    strain(3)=0.5*(grad(1,0)+grad(0,1));
+    strain(4)=0.5*(grad(2,0)+grad(0,2));
+    strain(5)=0.5*(grad(2,1)+grad(1,2));
+  }
+  else{
+    cout<<"Dimention not suported"<<endl;}
+}
+
+//==============Erreur en Norme energie ===================
+double GridFunction::ComputeEnergyNorm(GridFunction &x, Coefficient &lambdah, Coefficient &muh,
+			 MatrixFunctionCoefficient &grad_exact_coef,
+			 VectorFunctionCoefficient &Stress_exact_coef)
+{
+   FiniteElementSpace *fes = x.FESpace();
+   int dim = fes->GetMesh()->SpaceDimension();
+   const int tdim = dim*(dim+1)/2; // num. entries in a symmetric tensor
+   ElementTransformation *Trans;
+
+   double energy = 0.0;
+   for (int i = 0; i < fes->GetNE() ; i++)
+   {
+      const FiniteElement *fe = fes->GetFE(i);
+      const int order = 2*fe->GetOrder()+3; // <----------
+      const IntegrationRule *ir = &IntRules.Get(fe->GetGeomType(), order);
+      Trans = fes->GetElementTransformation(i);
+      Vector stressh(tdim), strainh(tdim);	//approchée
+      Vector stress(tdim), strain(tdim);	//exacte
+      stressh = 0.;
+      stress = 0.;
+      strainh = 0.;
+      strain = 0.;
+      DenseMatrix Ch ;
+      for (int j = 0; j < ir->GetNPoints(); j++)
+	   {
+	      const IntegrationPoint &ip = ir->IntPoint(j);
+         Trans->SetIntPoint(&ip);
+         double w = Trans->Weight() * ip.weight;
+
+         //======= strain vectors ========
+         ComputeStrain(*Trans, ip, x, i, strainh); //approché
+         DenseMatrix grad(dim,dim);
+         grad_exact_coef.Eval(grad,*Trans,ip); //exacte
+         const int dim_fe = fe->GetDim();
+         strain_exact(grad, strain, dim_fe);
+         //======= Stress vectors ========
+         ComputeStress(*Trans, ip, dim, strainh, stressh, lambdah, muh, Ch);
+	   //   Elasticity_mat(*Trans,ip,dim,lambdah,muh,Ch);
+	   //   Ch.Mult(strainh,stressh);			//approchée
+         Stress_exact_coef.Eval(stress,*Trans,ip); //exacte	  
+
+         strainh -= strain;
+         stressh -= stress;
+
+         double pdc=0.0;
+         for (int k = 0; k< dim; k++)
+	         pdc += strainh(k)*stressh(k);
+         for (int k = dim; k < dim*(dim+1)/2; k++)
+	         pdc += 2*strainh(k)*stressh(k); 
+
+         energy += w * pdc;
+         // cout << "energie globale : " << w * pdc << " ; i :" << i << " ; j : " << j << endl;
+	   }
+   }
+   // std::cout << "Norme énergie pour le processus : " << sqrt(energy) << std::endl;
+
+   if(energy>=0.0){
+      return sqrt(energy);}
+   else{
+      cout<<"Negative Energy error, energy : " << energy <<endl;
+      exit(0);
+   }
+}
+
+double GridFunction::ComputeEnergyNorm_bis(GridFunction &x, Coefficient &lambdah, Coefficient &muh,
+			 VectorFunctionCoefficient &Strain_exacte_coef, Vector &errVec)
+{
+   FiniteElementSpace *fes = x.FESpace();
+   int dim = fes->GetMesh()->SpaceDimension();
+   const int tdim = dim*(dim+1)/2; // num. entries in a symmetric tensor
+   ElementTransformation *Trans;
+   errVec.SetSize(fes->GetNE()); // différent
+   double energy = 0.0;
+   for (int i = 0; i < fes->GetNE() ; i++)
+   {
+      const FiniteElement *fe = fes->GetFE(i);
+      const int order = 2*fe->GetOrder()+3; // <----------
+      const IntegrationRule *ir = &IntRules.Get(fe->GetGeomType(), order);
+      // const int dof = fe->GetDof(); // différent
+      Trans = fes->GetElementTransformation(i);
+      Vector stressh(tdim), strainh(tdim);	//approché
+      Vector stress(tdim), strain(tdim);	//exacte
+      stressh = 0.;
+      stress = 0.;
+      strainh = 0.;
+      strain = 0.;
+      DenseMatrix Ch;
+      double energy_ = 0.0; // différent
+      for (int j = 0; j < ir->GetNPoints(); j++)
+	   {
+         const IntegrationPoint &ip = ir->IntPoint(j);
+         Trans->SetIntPoint(&ip);
+         double w = Trans->Weight() * ip.weight;
+
+         //======= strain vectors ========
+         ComputeStrain(*Trans, ip, x, i, strainh); //approché
+         Strain_exacte_coef.Eval(strain,*Trans,ip);
+         //======= Stress vectors ========
+         ComputeStress(*Trans, ip, dim, strainh, stressh, lambdah, muh, Ch);
+	   //   Elasticity_mat(*Trans,ip,dim,lambdah,muh,Ch);
+	   //   Ch.Mult(strainh,stressh);			//approchée
+         Ch.Mult(strain,stress);	//exacte
+
+         strain -= strainh;
+         stress -= stressh;
+
+         double pdc=0.0;
+         for (int k = 0; k< dim; k++)
+            pdc += strain(k)*stress(k);
+
+         for (int k = dim; k < dim*(dim+1)/2; k++)
+            pdc += 2*strain(k)*stress(k);
+
+         energy += w * pdc;
+         energy_ += w * pdc;
+         // cout << "energie globale bis : " << w * pdc << " ; i :" << i << " ; j : " << j << endl;
+      }
+      errVec(i) = 0.5*sqrt(energy_);
+   }
+   // std::cout << "Norme énergie bis pour le processus : " << sqrt(energy) << std::endl;
+   if(energy>0.0){
+      return sqrt(energy);}
+   else{
+      cout<<"Negative Energy error"<<endl;
+      return 0;}
+}
+
+//=============Erreur en Norme energie locale ==================
+double GridFunction::ComputeLocalEnergyNorm(GridFunction &x, Coefficient &lambdah, Coefficient &muh,
+			 MatrixFunctionCoefficient &grad_exact_coef,
+			 VectorFunctionCoefficient &Stress_exact_coef, int &i)
+{
+   FiniteElementSpace *fes = x.FESpace();
+   int dim = fes->GetMesh()->SpaceDimension();
+   const int tdim = dim*(dim+1)/2; // num. entries in a symmetric tensor
+   ElementTransformation *Trans;
+
+   double energy = 0.0;
+   const FiniteElement *fe = fes->GetFE(i);
+   const int order = 2*fe->GetOrder()+3; // <----------
+   const IntegrationRule *ir = &IntRules.Get(fe->GetGeomType(), order);
+   Trans = fes->GetElementTransformation(i);
+   Vector stressh(tdim), strainh(tdim);	//approchée
+   Vector stress(tdim), strain(tdim);	//exacte
+   stressh = 0.;
+   stress = 0.;
+   strainh = 0.;
+   strain = 0.;
+   DenseMatrix Ch ;
+   for (int j = 0; j < ir->GetNPoints(); j++)
+	{
+	   const IntegrationPoint &ip = ir->IntPoint(j);
+	   Trans->SetIntPoint(&ip);
+	   double w = Trans->Weight() * ip.weight;
+
+	   //======= strain vectors ========
+	   ComputeStrain(*Trans, ip, x, i, strainh); //approché
+	   DenseMatrix grad(dim,dim);
+	   grad_exact_coef.Eval(grad,*Trans,ip); //exacte
+      const int dim_fe = fe->GetDim();
+	   strain_exact(grad, strain, dim_fe);
+	   //======= Stress vectors ========
+      ComputeStress(*Trans, ip, dim, strainh, stressh, lambdah, muh, Ch);
+	//   Elasticity_mat(*Trans,ip,dim,lambdah,muh,Ch);
+	//   Ch.Mult(strainh,stressh);			//approchée
+	   Stress_exact_coef.Eval(stress,*Trans,ip); //exacte	  
+
+	   strainh -= strain;
+	   stressh -= stress;
+
+	   double pdc=0.0;
+	   for (int k = 0; k< dim; k++)
+	      pdc += strainh(k)*stressh(k);
+	   for (int k = dim; k < dim*(dim+1)/2; k++)
+	      pdc += 2*strainh(k)*stressh(k); 
+
+      energy += w * pdc;
+      // cout << "energie locale : " << w * pdc << " ; i :" << i << " ; j : " << j << endl;
+	}
+
+   if(energy>0.0){
+      return sqrt(energy);}
+   else{
+      cout<<"Negative Energy error"<<endl;
+      exit(0);
+   }
+}
+
+double GridFunction::ComputeLocalEnergyNorm_bis(GridFunction &x, Coefficient &lambdah, Coefficient &muh,
+			 VectorFunctionCoefficient &Strain_exacte_coef, Vector &errVec, int &i)
+{
+   FiniteElementSpace *fes = x.FESpace();
+   int dim = fes->GetMesh()->SpaceDimension();
+   const int tdim = dim*(dim+1)/2; // num. entries in a symmetric tensor
+   ElementTransformation *Trans;
+   errVec.SetSize(fes->GetNE()); // différent
+   double energy = 0.0;
+   const FiniteElement *fe = fes->GetFE(i);
+   const int order = 2*fe->GetOrder()+3; // <----------
+   const IntegrationRule *ir = &IntRules.Get(fe->GetGeomType(), order);
+   // const int dof = fe->GetDof(); // différent
+   Trans = fes->GetElementTransformation(i);
+   Vector stressh(tdim), strainh(tdim);	//approché
+   Vector stress(tdim), strain(tdim);	//exacte
+   stressh = 0.;
+   stress = 0.;
+   strainh = 0.;
+   strain = 0.;
+   DenseMatrix Ch;
+   double energy_ = 0.0; // différent
+   for (int j = 0; j < ir->GetNPoints(); j++)
+	{
+	   const IntegrationPoint &ip = ir->IntPoint(j);
+	   Trans->SetIntPoint(&ip);
+	   double w = Trans->Weight() * ip.weight;
+
+	   //======= strain vectors ========
+	   ComputeStrain(*Trans, ip, x, i, strainh); //approché
+	   Strain_exacte_coef.Eval(strain,*Trans,ip);
+	   //======= Stress vectors ========
+      ComputeStress(*Trans, ip, dim, strainh, stressh, lambdah, muh, Ch);
+	//   Elasticity_mat(*Trans,ip,dim,lambdah,muh,Ch);
+	//   Ch.Mult(strainh,stressh);			//approchée
+	   Ch.Mult(strain,stress);	//exacte
+
+	   strain -= strainh;
+	   stress -= stressh;
+
+	   double pdc=0.0;
+	   for (int k = 0; k< dim; k++)
+	      pdc += strain(k)*stress(k);
+
+	   for (int k = dim; k < dim*(dim+1)/2; k++)
+	      pdc += 2*strain(k)*stress(k);
+
+	   energy += w * pdc;
+	   energy_ += w * pdc;
+	}
+      errVec(i) = 0.5*sqrt(energy_);
+
+   if(energy>0.0){
+      return sqrt(energy);}
+   else{
+      cout<<"Negative Energy error"<<endl;
+      return 0;
+   }
+}
+
+//===================== Matrice élasticité =====================
+void GridFunction::Elasticity_mat(ElementTransformation &T,const IntegrationPoint &ip, 
+		  int dim, Coefficient &lambda, Coefficient &mu_func, DenseMatrix &C){
+  double M = mu_func.Eval(T, ip);
+  double L = lambda.Eval(T, ip);
+
+  C.SetSize(dim*(dim+1)/2,dim*(dim+1)/2);
+  C = 0.;
+  for (int k = 0; k< dim; k++)
+    {
+      // Extra-diagonal terms
+      for (int l = 0; l< dim; l++)
+	C(k,l) = L;
+      // Diagonal terms
+      C(k,k) = L+2*M;
+    }
+  // Diagonal terms
+  for (int k = dim; k < dim*(dim+1)/2; k++)
+    C(k,k) = 2*M;
+}
+
+//===================== Déformation =====================
+void GridFunction::ComputeStrain(ElementTransformation &T,const IntegrationPoint &ip,
+		   GridFunction &x, int elem, Vector &strain){
+  FiniteElementSpace *fes = x.FESpace();
+  Array<int> udofs;
+  const FiniteElement *fe = fes->GetFE(elem);
+  const int dof = fe->GetDof();
+  const int dim = fe->GetDim();
+  const int tdim = dim*(dim+1)/2; // num. entries in a symmetric tensor
+  DenseMatrix dshape(dof, dim);
+  DenseMatrix gh(dim, dim),grad (dim, dim);
+  fes->GetElementVDofs(elem, udofs);
+  DenseMatrix loc_data(dof, dim);
+  for (int s=0 ; s<dim ; s++)
+    {
+      Array<int> udofs_tmp(dof);
+      udofs_tmp = 0.;
+      for(int j=0 ; j<dof ; j++){
+	udofs_tmp[j] = udofs[j+dof*s];}
+
+      Vector loc_data_tmp;
+      x.GetSubVector(udofs_tmp, loc_data_tmp);
+
+      for (int j=0 ; j<dof ; j++)
+	loc_data(j,s) = loc_data_tmp(j);
+    }
+  fe->CalcDShape(ip, dshape);
+  MultAtB(loc_data, dshape, gh);
+  Mult(gh, T.InverseJacobian(), grad);
+  strain_exact(grad, strain, dim);
+//   return strain;
+}
+
+//===================== Contrainte =====================
+void GridFunction::ComputeStress(ElementTransformation &Trans,const IntegrationPoint &ip,
+         int &dim, Vector &strainh, Vector &stressh, Coefficient &lambdah, Coefficient &muh,
+         DenseMatrix &Ch)
+{
+   // Calcul des contraintes
+	//======= Stress vectors ========
+   // cout << "je passe par ComputeStress" << endl;
+	Elasticity_mat(Trans,ip,dim,lambdah,muh,Ch);
+	Ch.Mult(strainh,stressh);			//approchée
+}
+//RAJOUTÉ FIN !!!
+//end modifs_epalle
+
 double GridFunction::ComputeMaxError(
    Coefficient *exsol[], const IntegrationRule *irs[]) const
 {
